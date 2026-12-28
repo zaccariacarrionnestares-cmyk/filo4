@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Filo">
+<title>Filo</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{--bg:#eef4f6;--card:#fff;--ink:#14323d;--mine:#ffd66b;--accent:#0f7c8c;--no:#c0392b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f2129;--card:#19333e;--ink:#e8f3f5;--mine:#7a5b0c;--accent:#23899a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;background:var(--bg);color:var(--ink);height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom)}
+h1,h2{margin:12px 0}
+button,input{font:inherit;border-radius:22px;border:0;padding:11px 16px}
+input{background:var(--card);color:var(--ink);flex:1;min-width:0}
+button{background:var(--accent);color:#fff;cursor:pointer}
+.no{background:var(--no)}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
+.row h2{flex:1;margin:0}
+.view{display:none;flex:1;flex-direction:column;min-height:0;width:100%;max-width:640px;margin:auto}
+.view.on{display:flex}
+#code{font-size:28px;font-weight:700;letter-spacing:3px;user-select:all}
+.friend{display:block;width:100%;text-align:left;background:var(--card);color:var(--ink);margin-bottom:8px}
+#list,#msgs{overflow:auto;flex:1}
+#msgs{display:flex;flex-direction:column;gap:6px}
+.m{max-width:80%;padding:8px 14px;border-radius:18px;background:var(--card);overflow-wrap:anywhere;align-self:flex-start}
+.m.me{background:var(--mine);align-self:flex-end}
+.m.wait{opacity:.55}
+.box{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;justify-content:center;align-items:center;gap:12px;padding:20px;text-align:center}
+.box.on{display:flex}
+video{width:100%;max-height:60vh;border-radius:18px;background:#000}
+#local{width:120px}
+</style>
+</head>
+<body>
+<section class="view on" id="start">
+  <h1>Come ti chiami?</h1>
+  <div class="row"><input id="name" maxlength="30" placeholder="Il tuo nome"><button id="go">Entra</button></div>
+</section>
+
+<section class="view" id="home">
+  <h2 id="hello"></h2>
+  <button id="notif">Attiva notifiche</button>
+  <div id="status">Mi collego…</div>
+  <p>Il tuo codice, da dare solo a chi conosci:<br><span id="code"></span></p>
+  <div class="row"><input id="friendCode" placeholder="Codice dell’amico" autocapitalize="characters"><button id="add">Aggiungi</button></div>
+  <div id="list"></div>
+</section>
+
+<section class="view" id="chat">
+  <div class="row"><button id="back">Indietro</button><h2 id="who"></h2><button id="audio">Chiama</button><button id="video">Video</button></div>
+  <div id="msgs"></div>
+  <div class="row"><input id="text" placeholder="Scrivi un messaggio"><button id="send">Invia</button></div>
+</section>
+
+<div class="box" id="ask"><h2 id="askText"></h2><div class="row"><button id="yes">Accetta</button><button class="no" id="nope">Rifiuta</button></div></div>
+
+<div class="box" id="call"><h2 id="callText"></h2><video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video><button class="no" id="hang">Chiudi chiamata</button></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id), PRE='filoapp-';
+let data={name:'',id:'',friends:{}}, peer, current, call, stream, answer, conns={};
+try{data=JSON.parse(localStorage.filo2)||data}catch(e){}
+const save=()=>{try{localStorage.filo2=JSON.stringify(data)}catch(e){}};
+const show=v=>document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id===v));
+const seen={}, refused={}, online=id=>Date.now()-(seen[id]||0)<25000;
+let ready=false;
+
+function ask(text,yes,no){
+  $('askText').textContent=text;$('ask').classList.add('on');
+  const done=f=>()=>{$('ask').classList.remove('on');f()};
+  $('yes').onclick=done(yes);$('nope').onclick=done(no);
+}
+function start(){
+  if(!data.id){
+    const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    data.id=[...crypto.getRandomValues(new Uint8Array(8))].map(n=>a[n%32]).join('');save();
+  }
+  $('hello').textContent='Ciao, '+data.name;$('code').textContent=data.id;
+  show('home');render();
+  if(SUPABASE_KEY.startsWith('INCOLLA'))return $('status').textContent='Manca la chiave in config.js';
+  supabase.createClient(SUPABASE_URL,SUPABASE_KEY).channel('filo-'+data.id)
+    .on('broadcast',{event:'m'},({payload})=>receive(payload.from,payload.d))
+    .subscribe(s=>{ready=s==='SUBSCRIBED';$('status').textContent=ready?'Collegato':'Non collegato, riprovo…';if(ready)connectAll()});
+  connectServer();
+  setInterval(()=>{if(peer.destroyed)connectServer();else if(peer.disconnected)peer.reconnect();connectAll();render()},10000);
+}
+function connectServer(){
+  const ice=[{urls:'stun:stun.l.google.com:19302'}];
+  if(TURN)ice.push(TURN);
+  peer=new Peer(PRE+data.id,{config:{iceServers:ice}});
+  peer.on('call',incoming);
+  peer.on('error',()=>{});
+}
+function link(id){
+  return conns[id]=conns[id]||{close(){},send:d=>fetch(SUPABASE_URL+'/realtime/v1/api/broadcast',{method:'POST',
+    headers:{apikey:SUPABASE_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify({messages:[{topic:'filo-'+id,event:'m',payload:{from:data.id,d}}]})})
+    .then(r=>{if(!r.ok)$('status').textContent='Errore di invio '+r.status+': controlla la chiave'}).catch(()=>{})};
+}
+const hello=(id,reply)=>link(id).send({t:'hello',name:data.name,sub:data.sub,reply});
+function connectAll(){if(ready)for(const id in data.friends)hello(id)}
+function receive(id,d){
+  let f=data.friends[id];
+  const name=String(d.name).slice(0,30);
+  if(!f){
+    if(d.t==='hello'&&!refused[id]&&!call&&!$('ask').classList.contains('on'))
+      ask(name+' ('+id+') vuole aggiungerti',
+        ()=>{data.friends[id]={name,log:[]};seen[id]=Date.now();save();hello(id);render()},
+        ()=>{refused[id]=true});
+    return;
+  }
+  const fresh=!online(id);seen[id]=Date.now();
+  const c=link(id);
+  if(d.t==='ring?'){if(document.hidden)note(f.name+' ti sta chiamando');else if(!call)c.send({t:'ready'});return}
+  if(d.t==='ready'){if(dialing&&dialing.id===id)connect();return}
+  if(d.t==='hello'){
+    f.name=name;if(d.sub)f.sub=d.sub;
+    if(fresh){if(!d.reply)hello(id,true);f.log.filter(m=>m.wait).forEach(m=>c.send({t:'msg',k:m.k,text:m.text}))}
+  }
+  if(d.t==='msg'){
+    const old=f.log.find(m=>m.k===d.k);
+    if(old)old.text=String(d.text);else{f.log.push({k:d.k,text:String(d.text)});if(current!==id)f.unread=true;if(document.hidden)note(f.name+': '+d.text)}
+    c.send({t:'ack',k:d.k});
+  }
+  if(d.t==='ack')f.log.forEach(m=>{if(m.k===d.k)delete m.wait});
+  if(d.t==='hangup')end(false);
+  save();render();
+}
+function render(){
+  $('list').replaceChildren(...Object.entries(data.friends).map(([id,f])=>{
+    const b=document.createElement('button');b.className='friend';
+    b.textContent=f.name+(online(id)?' (in linea)':'')+(f.unread?' – nuovo messaggio':'');
+    b.onclick=()=>{current=id;f.unread=false;save();show('chat');render()};
+    return b;
+  }));
+  const f=data.friends[current];if(!f)return;
+  $('who').textContent=f.name;
+  $('msgs').replaceChildren(...f.log.map(m=>{
+    const d=document.createElement('div');
+    d.className='m'+(m.me?' me':'')+(m.wait?' wait':'');d.textContent=m.text;return d;
+  }));
+  $('msgs').scrollTop=1e9;
+}
+function send(){
+  const text=$('text').value.trim(), f=data.friends[current];
+  if(!text||!f)return;
+  const m={k:crypto.getRandomValues(new Uint32Array(2)).join('-'),text,me:true,wait:true};
+  f.log.push(m);f.log=f.log.slice(-300);$('text').value='';save();render();
+  const id=current;
+  if(online(id))conns[id].send({t:'msg',k:m.k,text});
+  setTimeout(()=>{if(m.wait)push(id,{type:'msg',k:m.k,text:text.slice(0,800)})},3000);
+}
+async function media(video){
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true,video});$('local').srcObject=stream;return true}
+  catch(e){ask('Consenti microfono e fotocamera per chiamare',()=>{},()=>{});return false}
+}
+function open(c,label){
+  call=c;$('callText').textContent=label;$('call').classList.add('on');
+  c.on('stream',s=>{$('remote').srcObject=s;$('remote').play().catch(()=>{})});
+  c.on('close',()=>end(false));
+}
+async function dial(video){
+  const id=current,f=data.friends[id];
+  if(call||dialing||!await media(video))return;
+  dialing={id,video,n:0};
+  $('callText').textContent='Sto chiamando '+f.name+'…';$('call').classList.add('on');
+  dialing.timer=setInterval(()=>{
+    const n=++dialing.n;
+    if(n===2)push(id,{type:'call'});
+    if(n>22){end(false);return ask('Nessuna risposta',()=>{},()=>{})}
+    if(n%4===0&&conns[id]){conns[id].close();delete conns[id]}
+    if(online(id))conns[id].send({t:'ring?'});else connectAll();
+  },2000);
+}
+function connect(){
+  const d=dialing;clearInterval(d.timer);dialing=null;
+  open(peer.call(PRE+d.id,stream,{metadata:{video:d.video}}),'Chiamata con '+data.friends[d.id].name);
+}
+function ring(){
+  try{const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.start();o.stop(a.currentTime+.4);setTimeout(()=>a.close(),600);navigator.vibrate&&navigator.vibrate(400)}catch(e){}
+}
+function incoming(c){
+  const id=c.peer.replace(PRE,''), f=data.friends[id];
+  if(!f||call)return c.close();
+  ring();answer=setInterval(ring,1500);
+  call=c;c.on('close',()=>end(false));
+  ask(f.name+' ti sta chiamando',async()=>{
+    clearInterval(answer);
+    if(call!==c)return;
+    if(!await media(!!(c.metadata&&c.metadata.video)))return end(true,id);
+    open(c,'Chiamata con '+f.name);c.answer(stream);
+  },()=>end(true,id));
+}
+function end(tell,id){
+  clearInterval(answer);
+  if(!call&&!dialing)return;
+  const c=call;call=null;
+  id=id||(c?c.peer.replace(PRE,''):dialing.id);
+  if(dialing){clearInterval(dialing.timer);dialing=null}
+  if(tell&&online(id))conns[id].send({t:'hangup'});
+  if(c)c.close();
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=null;$('remote').srcObject=$('local').srcObject=null;
+  $('call').classList.remove('on');$('ask').classList.remove('on');
+}
+$('go').onclick=()=>{const n=$('name').value.trim();if(n){data.name=n;save();start()}};
+$('add').onclick=()=>{
+  const id=$('friendCode').value.trim().toUpperCase();
+  if(id.length!==8||id===data.id)return ask('Controlla il codice: sono 8 caratteri, non il tuo',()=>{},()=>{});
+  data.friends[id]=data.friends[id]||{name:id,log:[]};delete refused[id];$('friendCode').value='';save();render();connectAll();
+};
+$('back').onclick=()=>{current=null;show('home');render()};
+$('send').onclick=send;
+$('text').onkeydown=e=>{if(e.key==='Enter')send()};
+$('audio').onclick=()=>dial(false);
+$('video').onclick=()=>dial(true);
+$('hang').onclick=()=>end(true);
+let dialing;
+const reg='serviceWorker' in navigator?navigator.serviceWorker.register('sw.js'):null;
+async function note(body){if(reg&&window.Notification&&Notification.permission==='granted')(await navigator.serviceWorker.ready).showNotification('Filo',{body,icon:'icon-192.png'})}
+function push(id,info){
+  const f=data.friends[id];if(!f||!f.sub)return;
+  fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub:f.sub,data:{...info,from:data.id,name:data.name}})}).catch(()=>{});
+}
+$('notif').onclick=async()=>{
+  try{
+    if(await Notification.requestPermission()!=='granted')throw 0;
+    const r=await navigator.serviceWorker.ready;
+    const key=Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    data.sub=(await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})).toJSON();save();
+    connectAll();
+    $('notif').textContent='Notifiche attive';
+  }catch(e){ask('Notifiche non attivate. Su iPhone apri Filo dall’icona in Home.',()=>{},()=>{})}
+};
+async function inbox(){
+  if(!window.caches)return;
+  const box=await caches.open('inbox');
+  for(const q of await box.keys()){
+    const d=await (await box.match(q)).json(),f=data.friends[d.from];
+    if(f&&!f.log.some(m=>m.k===d.k)){f.log.push({k:d.k,text:d.text});f.unread=current!==d.from}
+    await box.delete(q);
+  }
+  save();render();
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||!peer)return;
+  inbox();if(!call&&!dialing){for(const id in conns){conns[id].close();delete conns[id]}}
+  if(peer.destroyed)connectServer();else if(peer.disconnected)peer.reconnect();else connectAll();
+});
+if(reg)navigator.serviceWorker.addEventListener('message',inbox);
+if(data.name){start();inbox()}
+</script>
+</body>
+</html>
