@@ -34,6 +34,7 @@ button{background:var(--accent);color:#fff;cursor:pointer}
 .box.on{display:flex}
 video{width:100%;max-height:60vh;border-radius:18px;background:#000}
 #local{width:120px}
+video{transform:scaleX(-1)}
 </style>
 </head>
 <body>
@@ -45,6 +46,7 @@ video{width:100%;max-height:60vh;border-radius:18px;background:#000}
 <section class="view" id="home">
   <h2 id="hello"></h2>
   <button id="notif">Attiva notifiche</button>
+  <button id="test">Prova notifica</button>
   <div id="status">Mi collego…</div>
   <p>Il tuo codice, da dare solo a chi conosci:<br><span id="code"></span></p>
   <div class="row"><input id="friendCode" placeholder="Codice dell’amico" autocapitalize="characters"><button id="add">Aggiungi</button></div>
@@ -230,6 +232,17 @@ function push(id,info){
   const f=data.friends[id];if(!f||!f.sub)return;
   fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub:f.sub,data:{...info,from:data.id,name:data.name}})}).catch(()=>{});
 }
+const info=t=>ask(t,()=>{},()=>{});
+$('test').onclick=()=>{
+  if(!data.sub)return info('Prima premi “Attiva notifiche” su questo dispositivo');
+  info('Ora esci dall’app: tra 8 secondi parte la notifica. Poi riaprila per vedere il risultato');
+  setTimeout(async()=>{
+    try{
+      const r=await fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub:data.sub,data:{type:'test',k:'test'+Date.now(),name:'Filo',text:'Le notifiche funzionano'}})});
+      info('Risposta del server: '+r.status+' '+(await r.text()).slice(0,200));
+    }catch(e){info('Server delle notifiche non raggiungibile: controlla Verify JWT (spento) e che la funzione si chiami push')}
+  },8000);
+};
 $('notif').onclick=async()=>{
   try{
     if(await Notification.requestPermission()!=='granted')throw 0;
