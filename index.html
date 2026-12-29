@@ -75,6 +75,7 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 </head>
 <body>
 <section class="view on" id="start">
+  <button class="lang" style="align-self:flex-end"></button>
   <h1>Come ti chiami?</h1>
   <div class="row"><input id="name" maxlength="30" placeholder="Il tuo nome"><button id="go">Entra</button></div>
 </section>
@@ -84,6 +85,7 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
   <input type="file" id="pfile" accept="image/*" hidden>
   <button id="notif">Attiva notifiche</button>
   <button id="test">Prova notifica</button>
+  <button class="lang"></button>
   <div id="status">Mi collego…</div>
   <p class="codebox">Il tuo codice, da dare solo a chi conosci:<br><span id="code"></span></p>
   <div class="row"><input id="friendCode" placeholder="Codice dell’amico" autocapitalize="characters"><button id="add">Aggiungi</button></div>
@@ -93,8 +95,10 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 <section class="view" id="chat">
   <div class="row top"><button id="back" aria-label="Indietro"></button><h2 id="who"></h2><button id="audio" aria-label="Chiama"></button><button id="video" aria-label="Videochiamata"></button></div>
   <div id="msgs"></div>
-  <div class="row" id="composer"><button id="attach" aria-label="Foto o video">📎</button><button class="no" id="cancel" hidden>✕</button><input id="text" placeholder="Scrivi un messaggio"><button id="mic" aria-label="Messaggio vocale">🎤</button><button id="send" hidden>Invia</button><input type="file" id="file" accept="image/*,video/*" hidden></div>
+  <div class="row" id="composer"><button id="attach" aria-label="Foto o video">📎</button><button id="cam" aria-label="Scatta una foto"></button><button class="no" id="cancel" hidden>✕</button><input id="text" placeholder="Scrivi un messaggio"><button id="mic" aria-label="Messaggio vocale">🎤</button><button id="send" hidden>Invia</button><input type="file" id="file" accept="image/*,video/*" hidden></div>
 </section>
+
+<div class="box" id="shoot" style="background:#000;z-index:5"><video id="view" autoplay playsinline muted style="max-height:75vh"></video><div class="row"><button id="turn">Gira</button><button id="snap">Scatta</button><button class="no" id="shut">Chiudi</button></div></div>
 
 <div class="box" id="pre" style="z-index:6"><img id="preimg" alt="Anteprima" style="max-width:100%;max-height:65vh;border-radius:18px"><div class="row"><button id="flip">Specchia</button><button id="ok">Invia</button><button class="no" id="drop">Annulla</button></div></div>
 
@@ -109,6 +113,9 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 const $=id=>document.getElementById(id), PRE='filoapp-';
 let data={name:'',id:'',friends:{}}, peer, current, call, stream, answer, conns={};
 try{data=JSON.parse(localStorage.filo2)||data}catch(e){}
+const LANG=data.lang||(navigator.language.startsWith('it')?'it':'en');
+const PAIRS=[["Server delle notifiche non raggiungibile: controlla Verify JWT (spento) e che la funzione si chiami push","Notification server unreachable: check Verify JWT (off) and that the function is named push"],["Ora esci dall’app: tra 8 secondi parte la notifica. Poi riaprila per vedere il risultato","Leave the app now: the notification is sent in 8 seconds. Then reopen it to see the result"],["Notifiche non attivate. Su iPhone apri Filo dall’icona in Home.","Notifications not enabled. On iPhone open Filo from the Home Screen icon."],["Prima premi “Attiva notifiche” su questo dispositivo","First tap “Turn on notifications” on this device"],["Controlla il codice: sono 8 caratteri, non il tuo","Check the code: 8 characters, not your own"],["Consenti il microfono per registrare un vocale","Allow the microphone to record"],["Consenti microfono e fotocamera per chiamare","Allow microphone and camera to call"],["Il tuo codice, da dare solo a chi conosci:","Your code, share it only with people you know:"],["Consenti la fotocamera per scattare","Allow the camera to take a photo"],["File troppo grande: massimo 20 MB","File too large: 20 MB maximum"],["Non riesco a leggere questa foto","I can’t read this photo"],["Manca la chiave in config.js","Key missing in config.js"],["Caricamento non riuscito: ","Upload failed: "],["Non collegato, riprovo…","Not connected, retrying…"],["Le notifiche funzionano","Notifications work"],[": controlla la chiave",": check the key"],["Risposta del server: ","Server response: "],["Scrivi un messaggio","Type a message"],["Foto non caricata: ","Photo not uploaded: "],[" vuole aggiungerti"," wants to add you"],["Codice dell’amico","Friend’s code"],["Inizia a chattare","Start chatting"],[" ti sta chiamando"," is calling you"],["Attiva notifiche","Turn on notifications"],["Notifiche attive","Notifications on"],["Sto registrando…","Recording…"],["Errore di invio ","Send error "],["Nessuna risposta","No answer"],["Messaggio vocale","Voice message"],["Come ti chiami?","What’s your name?"],["Chiudi chiamata","End call"],["Prova notifica","Test notification"],["Sto chiamando ","Calling "],["Chiamata con ","Call with "],["Caricamento…","Uploading…"],[" Visto alle "," Seen at "],["Il tuo nome","Your name"],["Mi collego…","Connecting…"],["Collegato","Connected"],["Aggiungi","Add"],["Specchia","Mirror"],["Accetta","Accept"],["Rifiuta","Decline"],["Annulla","Cancel"],["Ciao, ","Hi, "],["Chiudi","Close"],["Scatta","Take photo"],["Entra","Enter"],["Invia","Send"],["Gira","Flip"],["Foto","Photo"]];
+const T=s=>LANG==='it'?s:PAIRS.reduce((a,[i,e])=>a.split(i).join(e),s);
 const save=()=>{try{localStorage.filo2=JSON.stringify(data)}catch(e){}};
 const show=v=>document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id===v));
 const seen={}, refused={}, online=id=>Date.now()-(seen[id]||0)<25000;
@@ -124,7 +131,7 @@ function start(){
     const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     data.id=[...crypto.getRandomValues(new Uint8Array(8))].map(n=>a[n%32]).join('');save();
   }
-  $('hello').textContent='Ciao, '+data.name;$('code').textContent=data.id;
+  $('hello').textContent=T('Ciao, ')+data.name;$('code').textContent=data.id;
   show('home');render();
   if(SUPABASE_KEY.startsWith('INCOLLA'))return $('status').textContent='Manca la chiave in config.js';
   (sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY)).channel('filo-'+data.id)
@@ -192,7 +199,7 @@ function render(){
   const box=$('msgs'),near=box.scrollHeight-box.scrollTop-box.clientHeight<100,before=box.childElementCount;
   $('list').replaceChildren(...Object.entries(data.friends).map(([id,f])=>{
     const b=el('button','friend',''),t=el('span','txt',f.name);
-    t.append(dot(id),el('small','',f.log.length?f.log[f.log.length-1].text:'Inizia a chattare'));
+    t.append(dot(id),el('small','',f.log.length?f.log[f.log.length-1].text:T('Inizia a chattare')));
     b.append(avatar(f.name,f.photo),t,el('span',f.unread?'badge':'',''));
     b.onclick=()=>{current=id;f.unread=false;save();show('chat');render()};
     return b;
@@ -207,7 +214,7 @@ function render(){
   $('msgs').replaceChildren(...f.log.map(m=>{
     const d=el('div','m'+(m.me?' me':''),m.file?'':m.text),s=el('small','',clock(m.at)+' ');
     if(m.me)s.append(el('b',m.readAt?'read':'',!m.wait?'✓✓':m.sent?'✓':'🕓'));
-    if(m===last)s.append(' Visto alle '+clock(m.readAt));
+    if(m===last)s.append(T(' Visto alle ')+clock(m.readAt));
     if(m.file)d.append(player(m));
     d.append(s);return d;
   }));
@@ -245,7 +252,7 @@ async function upload(id,blob,kind,ext){
   const {error}=await sb.storage.from('media').upload(path,blob,{contentType:blob.type});
   $('text').placeholder='Scrivi un messaggio';
   if(error)return info2('Caricamento non riuscito: '+error.message);
-  post(id,{image:'📷 Foto',video:'🎥 Video',audio:'🎤 Messaggio vocale'}[kind],{url:sb.storage.from('media').getPublicUrl(path).data.publicUrl,kind});
+  post(id,T({image:'📷 Foto',video:'🎥 Video',audio:'🎤 Messaggio vocale'}[kind]),{url:sb.storage.from('media').getPublicUrl(path).data.publicUrl,kind});
 }
 async function shrink(file){
   try{
@@ -277,6 +284,26 @@ function preview(id,blob){
     close();upload(id,out,'image',out.type==='image/jpeg'?'jpg':'img');
   };
 }
+let cs, facing='user';
+function camOff(){if(cs)cs.getTracks().forEach(t=>t.stop());cs=null;$('view').srcObject=null}
+async function camOn(){
+  camOff();
+  try{
+    cs=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1600},height:{ideal:1200}}});
+    $('view').srcObject=cs;$('view').style.transform=facing==='user'?'scaleX(-1)':'';
+    $('shoot').classList.add('on');
+  }catch(e){$('shoot').classList.remove('on');ask('Consenti la fotocamera per scattare',()=>{},()=>{})}
+}
+function camClose(){camOff();$('shoot').classList.remove('on')}
+function snap(){
+  const v=$('view'),id=current;
+  if(!v.videoWidth)return;
+  const c=document.createElement('canvas'),x=c.getContext('2d');
+  c.width=v.videoWidth;c.height=v.videoHeight;
+  if(facing==='user'){x.translate(c.width,0);x.scale(-1,1)}
+  x.drawImage(v,0,0);camClose();
+  c.toBlob(b=>preview(id,b),'image/jpeg',.9);
+}
 function typing(){
   const t=!!$('text').value.trim();
   $('send').hidden=!t;$('mic').hidden=t&&!rec;
@@ -296,18 +323,19 @@ async function record(){
       upload(id,new Blob(parts,{type:mime}),'audio',mime.includes('webm')?'webm':'m4a');
     };
     r.start();rec=r;
-    $('mic').innerHTML=svg.send;$('mic').className='no';$('cancel').hidden=false;$('attach').hidden=true;
+    $('mic').innerHTML=svg.send;$('mic').className='no';$('cancel').hidden=false;$('attach').hidden=$('cam').hidden=true;
     $('text').placeholder='Sto registrando…';$('text').disabled=true;
   }catch(e){info2('Consenti il microfono per registrare un vocale')}
 }
 function stopRecord(keep){
   if(!rec)return;
   rec.keep=keep;rec.stop();rec=null;
-  $('mic').innerHTML=svg.mic;$('mic').className='';$('cancel').hidden=true;$('attach').hidden=false;
+  $('mic').innerHTML=svg.mic;$('mic').className='';$('cancel').hidden=true;$('attach').hidden=$('cam').hidden=false;
   $('text').placeholder='Scrivi un messaggio';$('text').disabled=false;typing();
 }
 const I=d=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+d+'</svg>';
 const svg={
+  cam:I('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
   back:I('<path d="M15 5l-7 7 7 7"/>'),
   audio:I('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>'),
   video:I('<rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 10l6-3v10l-6-3"/>'),
@@ -318,7 +346,7 @@ const svg={
   photo:I('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
   bell:I('<path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>')
 };
-for(const id of ['back','audio','video','attach','mic','send','cancel','photo'])$(id).innerHTML=svg[id];
+for(const id of ['back','audio','video','attach','mic','send','cancel','photo','cam'])$(id).innerHTML=svg[id];
 $('notif').innerHTML=svg.bell+'Attiva notifiche';
 $('photo').onclick=$('me').onclick=()=>$('pfile').click();
 $('pfile').onchange=async()=>{
@@ -335,6 +363,10 @@ $('pfile').onchange=async()=>{
   }catch(e){info2('Non riesco a leggere questa foto')}
 };
 $('attach').onclick=()=>$('file').click();
+$('cam').onclick=()=>{facing='user';camOn()};
+$('turn').onclick=()=>{facing=facing==='user'?'environment':'user';camOn()};
+$('snap').onclick=snap;
+$('shut').onclick=camClose;
 $('file').onchange=chosen;
 $('mic').onclick=record;
 $('cancel').onclick=()=>stopRecord(false);
@@ -404,9 +436,23 @@ $('text').onkeydown=e=>{if(e.key==='Enter')send()};
 $('audio').onclick=()=>dial(false);
 $('video').onclick=()=>dial(true);
 $('hang').onclick=()=>end(true);
+function translate(){
+  const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  for(let n;(n=walk.nextNode());)if(!n.parentElement.closest('script,#msgs,#list,#hello,#who')){const v=T(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v}
+  for(const i of document.querySelectorAll('input[placeholder]')){const v=T(i.placeholder);if(v!==i.placeholder)i.placeholder=v}
+}
+document.documentElement.lang=LANG;
+for(const b of document.querySelectorAll('.lang')){
+  b.textContent=LANG==='it'?'🌐 English':'🌐 Italiano';
+  b.onclick=()=>{data.lang=LANG==='it'?'en':'it';save();location.reload()};
+}
+translate();
+const watch=new MutationObserver(translate);
+for(const id of ['status','askText','callText','notif','text'])watch.observe($(id),{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['placeholder']});
+if(window.caches)caches.open('lang').then(c=>c.put('lang',new Response(LANG)));
 let dialing;
 const reg='serviceWorker' in navigator?navigator.serviceWorker.register('sw.js'):null;
-async function note(body){if(reg&&window.Notification&&Notification.permission==='granted')(await navigator.serviceWorker.ready).showNotification('Filo',{body,icon:'icon-192.png'})}
+async function note(body){if(reg&&window.Notification&&Notification.permission==='granted')(await navigator.serviceWorker.ready).showNotification('Filo',{body:T(body),icon:'icon-192.png'})}
 function push(id,info){
   const f=data.friends[id];if(!f||!f.sub)return Promise.resolve(false);
   return fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub:f.sub,data:{...info,from:data.id,name:data.name}})}).then(r=>r.ok).catch(()=>false);
@@ -417,7 +463,7 @@ $('test').onclick=()=>{
   info('Ora esci dall’app: tra 8 secondi parte la notifica. Poi riaprila per vedere il risultato');
   setTimeout(async()=>{
     try{
-      const r=await fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub:data.sub,data:{type:'test',k:'test'+Date.now(),name:'Filo',text:'Le notifiche funzionano'}})});
+      const r=await fetch(PUSH_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub:data.sub,data:{type:'test',k:'test'+Date.now(),name:'Filo',text:T('Le notifiche funzionano')}})});
       info('Risposta del server: '+r.status+' '+(await r.text()).slice(0,200));
     }catch(e){info('Server delle notifiche non raggiungibile: controlla Verify JWT (spento) e che la funzione si chiami push')}
   },8000);
