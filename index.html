@@ -40,7 +40,12 @@ button{background:var(--accent);color:#fff;cursor:pointer}
 .box.on{display:flex}
 video{width:100%;max-height:60vh;border-radius:18px;background:#000}
 #local{width:120px}
-video{transform:scaleX(-1)}
+#remote,#local{transform:scaleX(-1)}
+.m img,.m video{display:block;max-width:100%;max-height:300px;width:auto;border-radius:12px}
+.m video{background:#000}
+.m audio{display:block;width:230px;max-width:100%}
+#composer{flex-wrap:nowrap}
+#composer button{padding:11px 14px}
 </style>
 </head>
 <body>
@@ -62,7 +67,7 @@ video{transform:scaleX(-1)}
 <section class="view" id="chat">
   <div class="row"><button id="back">Indietro</button><h2 id="who"></h2><button id="audio">Chiama</button><button id="video">Video</button></div>
   <div id="msgs"></div>
-  <div class="row"><input id="text" placeholder="Scrivi un messaggio"><button id="send">Invia</button></div>
+  <div class="row" id="composer"><button id="attach" aria-label="Foto o video">📎</button><button class="no" id="cancel" hidden>✕</button><input id="text" placeholder="Scrivi un messaggio"><button id="mic" aria-label="Messaggio vocale">🎤</button><button id="send" hidden>Invia</button><input type="file" id="file" accept="image/*,video/*" hidden></div>
 </section>
 
 <div class="box" id="ask"><h2 id="askText"></h2><div class="row"><button id="yes">Accetta</button><button class="no" id="nope">Rifiuta</button></div></div>
@@ -94,7 +99,7 @@ function start(){
   $('hello').textContent='Ciao, '+data.name;$('code').textContent=data.id;
   show('home');render();
   if(SUPABASE_KEY.startsWith('INCOLLA'))return $('status').textContent='Manca la chiave in config.js';
-  supabase.createClient(SUPABASE_URL,SUPABASE_KEY).channel('filo-'+data.id)
+  (sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY)).channel('filo-'+data.id)
     .on('broadcast',{event:'m'},({payload})=>receive(payload.from,payload.d))
     .subscribe(s=>{ready=s==='SUBSCRIBED';$('status').textContent=ready?'Collegato':'Non collegato, riprovo…';if(ready)connectAll()});
   connectServer();
@@ -133,13 +138,13 @@ function receive(id,d){
     f.name=name;if(d.sub)f.sub=d.sub;
     if(!d.away){
       if(fresh&&!d.reply)hello(id,true);
-      f.log.filter(m=>m.wait).forEach(m=>c.send({t:'msg',k:m.k,text:m.text,at:m.at}));
+      f.log.filter(m=>m.wait).forEach(m=>c.send({t:'msg',k:m.k,text:m.text,at:m.at,file:m.file}));
     }
     for(const [k,when] of d.read||[])f.log.forEach(m=>{if(m.me&&m.k===k){m.readAt=when;delete m.wait}});
   }
   if(d.t==='msg'){
     const old=f.log.find(m=>m.k===d.k);
-    if(old)old.text=String(d.text);else{f.log.push({k:d.k,text:String(d.text),at:d.at});if(current!==id)f.unread=true;if(document.hidden)note(f.name+': '+d.text)}
+    if(old)old.text=String(d.text);else{f.log.push({k:d.k,text:String(d.text),at:d.at,file:safe(d.file)});if(current!==id)f.unread=true;if(document.hidden)note(f.name+': '+d.text)}
     c.send({t:'ack',k:d.k});
   }
   if(d.t==='ack')f.log.forEach(m=>{if(m.k===d.k)delete m.wait});
@@ -150,6 +155,7 @@ const clock=t=>t?new Date(t).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'
 const el=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e};
 const dot=id=>el('span','dot'+(online(id)?' on':''),'');
 function render(){
+  const box=$('msgs'),near=box.scrollHeight-box.scrollTop-box.clientHeight<100,before=box.childElementCount;
   $('list').replaceChildren(...Object.entries(data.friends).map(([id,f])=>{
     const b=el('button','friend',f.name);
     b.append(dot(id),f.unread?' – nuovo messaggio':'');
@@ -164,22 +170,95 @@ function render(){
   }
   const last=f.log.filter(m=>m.me&&m.readAt).pop();
   $('msgs').replaceChildren(...f.log.map(m=>{
-    const d=el('div','m'+(m.me?' me':''),m.text),s=el('small','',clock(m.at)+' ');
+    const d=el('div','m'+(m.me?' me':''),m.file?'':m.text),s=el('small','',clock(m.at)+' ');
     if(m.me)s.append(el('b',m.readAt?'read':'',!m.wait?'✓✓':m.sent?'✓':'🕓'));
     if(m===last)s.append(' Visto alle '+clock(m.readAt));
+    if(m.file)d.append(player(m));
     d.append(s);return d;
   }));
-  $('msgs').scrollTop=1e9;
+  if(near||box.childElementCount!==before)box.scrollTop=1e9;
+}
+let sb, rec;
+const players={};
+const safe=f=>f&&String(f.url).startsWith(SUPABASE_URL+'/storage/')&&['image','video','audio'].includes(f.kind)?{url:f.url,kind:f.kind}:undefined;
+function player(m){
+  if(players[m.k])return players[m.k];
+  const {url,kind}=m.file, e=document.createElement(kind==='image'?'img':kind);
+  e.src=url;
+  if(kind==='image'){e.alt='Foto';e.onclick=()=>window.open(url)}else{e.controls=true;e.preload='metadata';e.setAttribute('playsinline','')}
+  e.onload=e.onloadedmetadata=()=>{$('msgs').scrollTop=1e9};
+  return players[m.k]=e;
+}
+function post(id,text,file){
+  const f=data.friends[id];if(!f)return;
+  const m={k:crypto.getRandomValues(new Uint32Array(2)).join('-'),text,file,me:true,wait:true,at:Date.now()};
+  f.log.push(m);f.log=f.log.slice(-300);save();render();
+  const info={k:m.k,text:text.slice(0,800),at:m.at,file}, sent=ok=>{if(ok){m.sent=true;save();render()}};
+  link(id).send({t:'msg',...info,text}).then(sent);
+  setTimeout(()=>{if(m.wait)push(id,{type:'msg',...info}).then(sent)},3000);
 }
 function send(){
-  const text=$('text').value.trim(), f=data.friends[current];
-  if(!text||!f)return;
-  const m={k:crypto.getRandomValues(new Uint32Array(2)).join('-'),text,me:true,wait:true,at:Date.now()};
-  f.log.push(m);f.log=f.log.slice(-300);$('text').value='';save();render();
-  const id=current, sent=ok=>{if(ok){m.sent=true;save();render()}};
-  link(id).send({t:'msg',k:m.k,text,at:m.at}).then(sent);
-  setTimeout(()=>{if(m.wait)push(id,{type:'msg',k:m.k,text:text.slice(0,800),at:m.at}).then(sent)},3000);
+  const text=$('text').value.trim();
+  if(!text)return;
+  $('text').value='';typing();post(current,text);
 }
+const info2=t=>ask(t,()=>{},()=>{});
+async function upload(id,blob,kind,ext){
+  if(blob.size>20e6)return info2('File troppo grande: massimo 20 MB');
+  $('text').placeholder='Caricamento…';
+  const path=data.id+'/'+crypto.randomUUID()+'.'+ext;
+  const {error}=await sb.storage.from('media').upload(path,blob,{contentType:blob.type});
+  $('text').placeholder='Scrivi un messaggio';
+  if(error)return info2('Caricamento non riuscito: '+error.message);
+  post(id,{image:'📷 Foto',video:'🎥 Video',audio:'🎤 Messaggio vocale'}[kind],{url:sb.storage.from('media').getPublicUrl(path).data.publicUrl,kind});
+}
+async function shrink(file){
+  try{
+    const img=await createImageBitmap(file), r=Math.min(1,1600/Math.max(img.width,img.height)), c=document.createElement('canvas');
+    c.width=img.width*r;c.height=img.height*r;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    return await new Promise(done=>c.toBlob(done,'image/jpeg',.85));
+  }catch(e){return file}
+}
+async function chosen(){
+  const file=$('file').files[0], id=current;$('file').value='';
+  if(!file)return;
+  if(file.type.startsWith('image/')){const b=await shrink(file);upload(id,b,'image',b.type==='image/jpeg'?'jpg':'img')}
+  else upload(id,file,'video',file.type.includes('quicktime')?'mov':file.type.includes('webm')?'webm':'mp4');
+}
+function typing(){
+  const t=!!$('text').value.trim();
+  $('send').hidden=!t;$('mic').hidden=t&&!rec;
+}
+async function record(){
+  if(rec)return stopRecord(true);
+  const id=current;
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:true});
+    const type=['audio/mp4;codecs=mp4a.40.2','audio/mp4','audio/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+    const r=new MediaRecorder(s,type?{mimeType:type}:{}), parts=[];
+    r.ondataavailable=e=>parts.push(e.data);
+    r.onstop=()=>{
+      s.getTracks().forEach(t=>t.stop());
+      if(!r.keep)return;
+      const mime=r.mimeType.split(';')[0]||'audio/mp4';
+      upload(id,new Blob(parts,{type:mime}),'audio',mime.includes('webm')?'webm':'m4a');
+    };
+    r.start();rec=r;
+    $('mic').textContent='Invia 🎤';$('mic').className='no';$('cancel').hidden=false;$('attach').hidden=true;
+    $('text').placeholder='Sto registrando…';$('text').disabled=true;
+  }catch(e){info2('Consenti il microfono per registrare un vocale')}
+}
+function stopRecord(keep){
+  if(!rec)return;
+  rec.keep=keep;rec.stop();rec=null;
+  $('mic').textContent='🎤';$('mic').className='';$('cancel').hidden=true;$('attach').hidden=false;
+  $('text').placeholder='Scrivi un messaggio';$('text').disabled=false;typing();
+}
+$('attach').onclick=()=>$('file').click();
+$('file').onchange=chosen;
+$('mic').onclick=record;
+$('cancel').onclick=()=>stopRecord(false);
+$('text').oninput=typing;
 async function media(video){
   try{stream=await navigator.mediaDevices.getUserMedia({audio:true,video});$('local').srcObject=stream;return true}
   catch(e){ask('Consenti microfono e fotocamera per chiamare',()=>{},()=>{});return false}
@@ -239,7 +318,7 @@ $('add').onclick=()=>{
   if(id.length!==8||id===data.id)return ask('Controlla il codice: sono 8 caratteri, non il tuo',()=>{},()=>{});
   data.friends[id]=data.friends[id]||{name:id,log:[]};delete refused[id];$('friendCode').value='';save();render();connectAll();
 };
-$('back').onclick=()=>{current=null;show('home');render()};
+$('back').onclick=()=>{stopRecord(false);current=null;show('home');render()};
 $('send').onclick=send;
 $('text').onkeydown=e=>{if(e.key==='Enter')send()};
 $('audio').onclick=()=>dial(false);
@@ -278,7 +357,7 @@ async function inbox(){
   const box=await caches.open('inbox');
   for(const q of await box.keys()){
     const d=await (await box.match(q)).json(),f=data.friends[d.from];
-    if(f&&!f.log.some(m=>m.k===d.k)){f.log.push({k:d.k,text:d.text,at:d.at});f.unread=current!==d.from;link(d.from).send({t:'ack',k:d.k})}
+    if(f&&!f.log.some(m=>m.k===d.k)){f.log.push({k:d.k,text:d.text,at:d.at,file:safe(d.file)});f.unread=current!==d.from;link(d.from).send({t:'ack',k:d.k})}
     await box.delete(q);
   }
   save();render();
