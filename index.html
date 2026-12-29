@@ -81,6 +81,7 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 .rbtn{background:none;color:inherit;padding:0 4px;font-size:15px;opacity:.6;box-shadow:none}
 .chips{display:flex;gap:4px;margin-top:2px}
 .chips span{background:var(--card);color:var(--ink);border-radius:12px;padding:1px 7px;font-size:17px;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.m.me{background:var(--bubble,var(--mine));color:var(--bubbletext,var(--ink))}
 </style>
 </head>
 <body>
@@ -113,7 +114,8 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 <div class="box" id="pre" style="z-index:6"><img id="preimg" alt="Anteprima" style="max-width:100%;max-height:65vh;border-radius:18px"><div class="row"><button id="flip">Specchia</button><button id="ok">Invia</button><button class="no" id="drop">Annulla</button></div></div>
 
 <div class="sheet" id="react"><div id="emos" class="row"></div><input id="other" placeholder="Altra emoji"><button id="rclose">Chiudi</button></div>
-<div class="sheet" id="walls"><b>Sfondo della chat</b><div id="colors" class="row"></div><button id="wphoto">La tua foto</button><button id="wnone">Senza sfondo</button><button id="wclose">Chiudi</button><input type="file" id="wfile" accept="image/*" hidden></div>
+<div class="sheet" id="walls"><b>Sfondo della chat</b><div id="colors" class="row"></div><button id="wphoto">La tua foto</button><button id="wnone">Senza sfondo</button><b>Colore delle tue nuvolette</b><div id="bubbles" class="row"></div>
+<button id="wclose">Chiudi</button><input type="file" id="wfile" accept="image/*" hidden></div>
 
 <div class="box" id="ask"><h2 id="askText"></h2><div class="row"><button id="yes">Accetta</button><button class="no" id="nope">Rifiuta</button></div></div>
 
@@ -217,8 +219,15 @@ function react(e){
   const f=data.friends[target.id],m=f&&f.log.find(x=>x.k===target.k);if(!m)return;
   m.mine=m.mine===e?'':e;save();render();
   link(target.id).send({t:'react',k:m.k,e:m.mine});
+  if(m.mine&&!m.me&&!online(target.id))push(target.id,{type:'react',k:m.k,e:m.mine,kind:m.file?m.file.kind:'text'});
 }
 const safeWall=w=>/^#[0-9a-f]{6}$/i.test(w)||(safeUrl(w)&&!/["\\\s]/.test(w))?w:'';
+function bubble(){
+  const c=data.bubble,r=document.documentElement.style;
+  if(!/^#[0-9a-f]{6}$/i.test(c||'')){r.removeProperty('--bubble');r.removeProperty('--bubbletext');return}
+  const n=parseInt(c.slice(1),16),light=(n>>16)*.299+((n>>8)&255)*.587+(n&255)*.114>150;
+  r.setProperty('--bubble',c);r.setProperty('--bubbletext',light?'#14323d':'#fff');
+}
 function wallpaper(){
   const w=safeWall((data.friends[current]||{}).wall||''),s=$('msgs').style;
   s.backgroundImage=w&&w[0]!=='#'?'url("'+w+'")':'';
@@ -474,7 +483,7 @@ $('text').onkeydown=e=>{if(e.key==='Enter')send()};
 $('audio').onclick=()=>dial(false);
 $('video').onclick=()=>dial(true);
 $('hang').onclick=()=>end(true);
-PAIRS.unshift(['Sfondo della chat','Chat wallpaper'],['Immagine troppo grande','Image too large'],['La tua foto','Your photo'],['Senza sfondo','No wallpaper'],['Altra emoji','Other emoji']);
+PAIRS.unshift(['Colore delle tue nuvolette','Your bubble colour'],['Sfondo della chat','Chat wallpaper'],['Immagine troppo grande','Image too large'],['La tua foto','Your photo'],['Senza sfondo','No wallpaper'],['Altra emoji','Other emoji']);
 function translate(){
   const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   for(let n;(n=walk.nextNode());)if(!n.parentElement.closest('script,#msgs,#list,#hello,#who')){const v=T(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v}
@@ -493,6 +502,11 @@ for(const e of ['👍','❤️','😂','😮','😢','🙏','🔥','🎉']){cons
 $('other').oninput=()=>{const v=$('other').value.trim();if(!v)return;const first=[...new Intl.Segmenter().segment(v)][0].segment;$('other').value='';$('other').blur();if(/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(first))react(first)};
 $('rclose').onclick=()=>$('react').classList.remove('on');
 for(const c of ['#d9efe4','#fde6d2','#e6ddf5','#cfe6f7','#f9dbe3','#1f2c34','#123c36','#2b2140']){const b=el('button','sw','');b.style.background=c;b.onclick=()=>setWall(c);$('colors').append(b)}
+for(const c of ['','#ffd66b','#c5f2b5','#bfe3ff','#ffc4d6','#dccbff','#0f7c8c','#2563eb','#7c3aed','#d6336c','#2b2b2b']){
+  const b=el('button','sw',c?'':'✕');b.style.background=c||'var(--card)';b.style.color='var(--ink)';
+  b.onclick=()=>{data.bubble=c;save();bubble()};$('bubbles').append(b);
+}
+bubble();
 $('wall').onclick=()=>{$('react').classList.remove('on');$('walls').classList.add('on')};
 $('wclose').onclick=()=>$('walls').classList.remove('on');
 $('wnone').onclick=()=>setWall('');
@@ -540,6 +554,7 @@ async function inbox(){
   const box=await caches.open('inbox');
   for(const q of await box.keys()){
     const d=await (await box.match(q)).json(),f=data.friends[d.from];
+    if(d.type==='react'){if(f)f.log.forEach(m=>{if(m.k===d.k)m.their=String(d.e).slice(0,8)});await box.delete(q);continue}
     if(f&&!f.log.some(m=>m.k===d.k)){f.log.push({k:d.k,text:d.text,at:d.at,file:safe(d.file)});f.unread=current!==d.from;link(d.from).send({t:'ack',k:d.k})}
     await box.delete(q);
   }
