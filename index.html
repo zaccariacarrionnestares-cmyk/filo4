@@ -71,6 +71,16 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 #composer button{width:46px;height:46px;border-radius:50%;padding:0;flex:none}
 #start{justify-content:center}
 .m img.full{position:fixed;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;background:#000;border-radius:0;z-index:5}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:7;background:var(--card);border-radius:24px 24px 0 0;box-shadow:0 -4px 24px rgba(0,0,0,.3);padding:14px 12px calc(14px + env(safe-area-inset-bottom));display:none;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+.sheet.on{display:flex}
+.sheet b{width:100%;text-align:center}
+.sheet .emo{background:var(--bg);color:var(--ink);font-size:26px;width:48px;height:48px;padding:0}
+.sheet .sw{width:44px;height:44px;border-radius:50%;padding:0;border:2px solid var(--ink)}
+#other{flex:0 0 130px;background:var(--bg)}
+#msgs{border-radius:20px;padding:8px;background-size:cover;background-position:center}
+.rbtn{background:none;color:inherit;padding:0 4px;font-size:15px;opacity:.6;box-shadow:none}
+.chips{display:flex;gap:4px;margin-top:2px}
+.chips span{background:var(--card);color:var(--ink);border-radius:12px;padding:1px 7px;font-size:17px;box-shadow:0 1px 3px rgba(0,0,0,.3)}
 </style>
 </head>
 <body>
@@ -93,7 +103,7 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 </section>
 
 <section class="view" id="chat">
-  <div class="row top"><button id="back" aria-label="Indietro"></button><h2 id="who"></h2><button id="audio" aria-label="Chiama"></button><button id="video" aria-label="Videochiamata"></button></div>
+  <div class="row top"><button id="back" aria-label="Indietro"></button><h2 id="who"></h2><button id="wall" aria-label="Sfondo della chat">🖼</button><button id="audio" aria-label="Chiama"></button><button id="video" aria-label="Videochiamata"></button></div>
   <div id="msgs"></div>
   <div class="row" id="composer"><button id="attach" aria-label="Foto o video">📎</button><button id="cam" aria-label="Scatta una foto"></button><button class="no" id="cancel" hidden>✕</button><input id="text" placeholder="Scrivi un messaggio"><button id="mic" aria-label="Messaggio vocale">🎤</button><button id="send" hidden>Invia</button><input type="file" id="file" accept="image/*,video/*" hidden></div>
 </section>
@@ -101,6 +111,9 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 <div class="box" id="shoot" style="background:#000;z-index:5"><video id="view" autoplay playsinline muted style="max-height:75vh"></video><div class="row"><button id="turn">Gira</button><button id="snap">Scatta</button><button class="no" id="shut">Chiudi</button></div></div>
 
 <div class="box" id="pre" style="z-index:6"><img id="preimg" alt="Anteprima" style="max-width:100%;max-height:65vh;border-radius:18px"><div class="row"><button id="flip">Specchia</button><button id="ok">Invia</button><button class="no" id="drop">Annulla</button></div></div>
+
+<div class="sheet" id="react"><div id="emos" class="row"></div><input id="other" placeholder="Altra emoji"><button id="rclose">Chiudi</button></div>
+<div class="sheet" id="walls"><b>Sfondo della chat</b><div id="colors" class="row"></div><button id="wphoto">La tua foto</button><button id="wnone">Senza sfondo</button><button id="wclose">Chiudi</button><input type="file" id="wfile" accept="image/*" hidden></div>
 
 <div class="box" id="ask"><h2 id="askText"></h2><div class="row"><button id="yes">Accetta</button><button class="no" id="nope">Rifiuta</button></div></div>
 
@@ -153,7 +166,7 @@ function link(id){
     body:JSON.stringify({messages:[{topic:'filo-'+id,event:'m',payload:{from:data.id,d:{...d,away:document.hidden}}}]})})
     .then(r=>{if(!r.ok)$('status').textContent='Errore di invio '+r.status+': controlla la chiave';return r.ok}).catch(()=>false)};
 }
-const hello=(id,reply)=>link(id).send({t:'hello',name:data.name,sub:data.sub,photo:data.photo,reply,read:data.friends[id].log.filter(m=>!m.me&&m.seen).slice(-30).map(m=>[m.k,m.seen])});
+const hello=(id,reply)=>link(id).send({t:'hello',name:data.name,sub:data.sub,photo:data.photo,reply,wall:data.friends[id].wallAt?[data.friends[id].wall,data.friends[id].wallAt]:undefined,react:data.friends[id].log.filter(m=>m.mine).slice(-30).map(m=>[m.k,m.mine]),read:data.friends[id].log.filter(m=>!m.me&&m.seen).slice(-30).map(m=>[m.k,m.seen])});
 function connectAll(){if(ready&&!document.hidden)for(const id in data.friends)hello(id)}
 function receive(id,d){
   let f=data.friends[id];
@@ -169,6 +182,9 @@ function receive(id,d){
   const c=link(id);
   if(d.t==='ring?'){if(document.hidden)note(f.name+' ti sta chiamando');else if(!call)c.send({t:'ready'});return}
   if(d.t==='ready'){if(dialing&&dialing.id===id)connect();return}
+  if(d.t==='react')f.log.forEach(m=>{if(m.k===d.k)m.their=String(d.e).slice(0,8)});
+  for(const [k,e] of d.react||[])f.log.forEach(m=>{if(m.k===k)m.their=String(e).slice(0,8)});
+  if(d.wall&&d.wall[1]>(f.wallAt||0)){f.wall=safeWall(String(d.wall[0]));f.wallAt=d.wall[1]}
   if(d.t==='hello'){
     f.name=name;if(d.sub)f.sub=d.sub;f.photo=safeUrl(d.photo);
     if(!d.away){
@@ -194,7 +210,26 @@ function avatar(name,url){
   if(!url)return el('span','av',(name||'?').charAt(0).toUpperCase());
   const i=el('img','av','');i.src=url;i.alt='';return i;
 }
+let target;
+function picker(k){target={id:current,k};$('walls').classList.remove('on');$('react').classList.add('on')}
+function react(e){
+  $('react').classList.remove('on');
+  const f=data.friends[target.id],m=f&&f.log.find(x=>x.k===target.k);if(!m)return;
+  m.mine=m.mine===e?'':e;save();render();
+  link(target.id).send({t:'react',k:m.k,e:m.mine});
+}
+const safeWall=w=>/^#[0-9a-f]{6}$/i.test(w)||(safeUrl(w)&&!/["\\\s]/.test(w))?w:'';
+function wallpaper(){
+  const w=safeWall((data.friends[current]||{}).wall||''),s=$('msgs').style;
+  s.backgroundImage=w&&w[0]!=='#'?'url("'+w+'")':'';
+  s.backgroundColor=w[0]==='#'?w:'';
+}
+function setWall(w,id=current){
+  const f=data.friends[id];if(!f)return;
+  f.wall=w;f.wallAt=Date.now();save();render();hello(id,true);
+}
 function render(){
+  wallpaper();
   $('me').replaceChildren(avatar(data.name,data.photo));
   const box=$('msgs'),near=box.scrollHeight-box.scrollTop-box.clientHeight<100,before=box.childElementCount;
   $('list').replaceChildren(...Object.entries(data.friends).map(([id,f])=>{
@@ -216,7 +251,10 @@ function render(){
     if(m.me)s.append(el('b',m.readAt?'read':'',!m.wait?'✓✓':m.sent?'✓':'🕓'));
     if(m===last)s.append(T(' Visto alle ')+clock(m.readAt));
     if(m.file)d.append(player(m));
-    d.append(s);return d;
+    const rb=el('button','rbtn','☺+');rb.onclick=()=>picker(m.k);s.append(rb);
+    d.append(s);
+    if(m.mine||m.their){const ch=el('div','chips','');for(const e of [m.their,m.mine])if(e)ch.append(el('span','',e));d.append(ch)}
+    return d;
   }));
   if(near||box.childElementCount!==before)box.scrollTop=1e9;
 }
@@ -430,12 +468,13 @@ $('add').onclick=()=>{
   if(id.length!==8||id===data.id)return ask('Controlla il codice: sono 8 caratteri, non il tuo',()=>{},()=>{});
   data.friends[id]=data.friends[id]||{name:id,log:[]};delete refused[id];$('friendCode').value='';save();render();connectAll();
 };
-$('back').onclick=()=>{stopRecord(false);current=null;show('home');render()};
+$('back').onclick=()=>{stopRecord(false);$('react').classList.remove('on');$('walls').classList.remove('on');current=null;show('home');render()};
 $('send').onclick=send;
 $('text').onkeydown=e=>{if(e.key==='Enter')send()};
 $('audio').onclick=()=>dial(false);
 $('video').onclick=()=>dial(true);
 $('hang').onclick=()=>end(true);
+PAIRS.unshift(['Sfondo della chat','Chat wallpaper'],['Immagine troppo grande','Image too large'],['La tua foto','Your photo'],['Senza sfondo','No wallpaper'],['Altra emoji','Other emoji']);
 function translate(){
   const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   for(let n;(n=walk.nextNode());)if(!n.parentElement.closest('script,#msgs,#list,#hello,#who')){const v=T(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v}
@@ -450,6 +489,24 @@ translate();
 const watch=new MutationObserver(translate);
 for(const id of ['status','askText','callText','notif','text'])watch.observe($(id),{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['placeholder']});
 if(window.caches)caches.open('lang').then(c=>c.put('lang',new Response(LANG)));
+for(const e of ['👍','❤️','😂','😮','😢','🙏','🔥','🎉']){const b=el('button','emo',e);b.onclick=()=>react(e);$('emos').append(b)}
+$('other').oninput=()=>{const v=$('other').value.trim();if(!v)return;const first=[...new Intl.Segmenter().segment(v)][0].segment;$('other').value='';$('other').blur();if(/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(first))react(first)};
+$('rclose').onclick=()=>$('react').classList.remove('on');
+for(const c of ['#d9efe4','#fde6d2','#e6ddf5','#cfe6f7','#f9dbe3','#1f2c34','#123c36','#2b2140']){const b=el('button','sw','');b.style.background=c;b.onclick=()=>setWall(c);$('colors').append(b)}
+$('wall').onclick=()=>{$('react').classList.remove('on');$('walls').classList.add('on')};
+$('wclose').onclick=()=>$('walls').classList.remove('on');
+$('wnone').onclick=()=>setWall('');
+$('wphoto').onclick=()=>$('wfile').click();
+$('wfile').onchange=async()=>{
+  const file=$('wfile').files[0];$('wfile').value='';
+  if(!file)return;
+  try{
+    const id=current,blob=await shrink(file),path=data.id+'/wall-'+crypto.randomUUID()+'.jpg';
+    const {error}=await sb.storage.from('media').upload(path,blob,{contentType:blob.type});
+    if(error)return info2('Foto non caricata: '+error.message);
+    setWall(sb.storage.from('media').getPublicUrl(path).data.publicUrl,id);
+  }catch(e){info2('Non riesco a leggere questa foto')}
+};
 let dialing;
 const reg='serviceWorker' in navigator?navigator.serviceWorker.register('sw.js'):null;
 async function note(body){if(reg&&window.Notification&&Notification.permission==='granted')(await navigator.serviceWorker.ready).showNotification('Filo',{body:T(body),icon:'icon-192.png'})}
