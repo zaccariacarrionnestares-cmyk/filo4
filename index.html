@@ -96,6 +96,8 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
   <div class="row" id="composer"><button id="attach" aria-label="Foto o video">📎</button><button class="no" id="cancel" hidden>✕</button><input id="text" placeholder="Scrivi un messaggio"><button id="mic" aria-label="Messaggio vocale">🎤</button><button id="send" hidden>Invia</button><input type="file" id="file" accept="image/*,video/*" hidden></div>
 </section>
 
+<div class="box" id="pre" style="z-index:6"><img id="preimg" alt="Anteprima" style="max-width:100%;max-height:65vh;border-radius:18px"><div class="row"><button id="flip">Specchia</button><button id="ok">Invia</button><button class="no" id="drop">Annulla</button></div></div>
+
 <div class="box" id="ask"><h2 id="askText"></h2><div class="row"><button id="yes">Accetta</button><button class="no" id="nope">Rifiuta</button></div></div>
 
 <div class="box" id="call"><h2 id="callText"></h2><video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video><button class="no" id="hang">Chiudi chiamata</button></div>
@@ -255,8 +257,25 @@ async function shrink(file){
 async function chosen(){
   const file=$('file').files[0], id=current;$('file').value='';
   if(!file)return;
-  if(file.type.startsWith('image/')){const b=await shrink(file);upload(id,b,'image',b.type==='image/jpeg'?'jpg':'img')}
+  if(file.type.startsWith('image/')){preview(id,await shrink(file))}
   else upload(id,file,'video',file.type.includes('quicktime')?'mov':file.type.includes('webm')?'webm':'mp4');
+}
+function preview(id,blob){
+  let mirrored=false;
+  const url=URL.createObjectURL(blob), img=$('preimg');
+  const close=()=>{$('pre').classList.remove('on');URL.revokeObjectURL(url)};
+  img.src=url;img.style.transform='';$('pre').classList.add('on');
+  $('flip').onclick=()=>{mirrored=!mirrored;img.style.transform=mirrored?'scaleX(-1)':''};
+  $('drop').onclick=close;
+  $('ok').onclick=async()=>{
+    let out=blob;
+    if(mirrored){
+      const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
+      const x=c.getContext('2d');x.translate(c.width,0);x.scale(-1,1);x.drawImage(img,0,0);
+      out=await new Promise(done=>c.toBlob(done,'image/jpeg',.85));
+    }
+    close();upload(id,out,'image',out.type==='image/jpeg'?'jpg':'img');
+  };
 }
 function typing(){
   const t=!!$('text').value.trim();
