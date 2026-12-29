@@ -101,7 +101,7 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 </section>
 
 <section class="view" id="home">
-  <div class="row top"><span id="me" title="Cambia foto"></span><h2 id="hello"></h2><button id="photo" aria-label="Cambia foto profilo"></button></div>
+  <div class="row top"><span id="me" title="Cambia foto"></span><h2 id="hello"></h2><button id="rename" aria-label="Cambia nome">✏️</button><button id="photo" aria-label="Cambia foto profilo"></button></div>
   <input type="file" id="pfile" accept="image/*" hidden>
   <button id="notif">Attiva notifiche</button>
   <button id="test">Prova notifica</button>
@@ -125,10 +125,12 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 
 <div class="sheet" id="react"><div id="emos" class="row"></div><input id="other" placeholder="Altra emoji"><button id="rclose">Chiudi</button></div>
 <div class="sheet" id="walls"><b>Sfondo della chat</b><div id="colors" class="row"></div><button id="wphoto">La tua foto</button><button id="wnone">Senza sfondo</button><b>Colore delle tue nuvolette</b><div id="bubbles" class="row"></div>
-<button id="wclose">Chiudi</button><input type="file" id="wfile" accept="image/*" hidden></div>
+<button class="no" id="delchat">🗑 Elimina chat</button><button id="wclose">Chiudi</button><input type="file" id="wfile" accept="image/*" hidden></div>
 
 <div class="sheet" id="adds"><b>Aggiungi alla chiamata</b><div id="addlist" class="row"></div><button id="aclose">Chiudi</button></div>
 <div class="sheet" id="groups"><b>Nuovo gruppo</b><input id="gname" maxlength="30" placeholder="Nome del gruppo" style="flex:1 1 100%"><div id="members" class="row"></div><button id="gmake">Crea</button><button class="no" id="gclose">Annulla</button></div>
+
+<div class="sheet" id="names"><b>Cambia nome</b><input id="newname" maxlength="30" placeholder="Il tuo nome" style="flex:1 1 100%"><button id="nsave">Salva</button><button class="no" id="nclose">Annulla</button></div>
 
 <div class="box" id="ask"><h2 id="askText"></h2><div class="row"><button id="yes">Accetta</button><button class="no" id="nope">Rifiuta</button></div></div>
 
@@ -190,7 +192,7 @@ function receive(id,d){
   const name=String(d.name).slice(0,30);
   if(d.g)return groupData(id,d);
   if(!f){
-    if(d.t==='hello'&&!refused[id]&&!call&&!$('ask').classList.contains('on'))
+    if(d.t==='hello'&&!refused[id]&&!(data.gone||{})[id]&&!call&&!$('ask').classList.contains('on'))
       ask(name+' ('+id+') vuole aggiungerti',
         ()=>{data.friends[id]={name,log:[]};seen[id]=Date.now();save();hello(id);render()},
         ()=>{refused[id]=true});
@@ -520,7 +522,7 @@ $('go').onclick=()=>{const n=$('name').value.trim();if(n){data.name=n;save();sta
 $('add').onclick=()=>{
   const id=$('friendCode').value.trim().toUpperCase();
   if(id.length!==8||id===data.id)return ask('Controlla il codice: sono 8 caratteri, non il tuo',()=>{},()=>{});
-  data.friends[id]=data.friends[id]||{name:id,log:[]};delete refused[id];$('friendCode').value='';save();render();connectAll();
+  data.friends[id]=data.friends[id]||{name:id,log:[]};delete refused[id];if(data.gone)delete data.gone[id];$('friendCode').value='';save();render();connectAll();
 };
 $('back').onclick=()=>{stopRecord(false);$('react').classList.remove('on');$('walls').classList.remove('on');current=null;show('home');render()};
 $('send').onclick=send;
@@ -532,7 +534,7 @@ function startCall(video){
 $('audio').onclick=()=>startCall(false);
 $('video').onclick=()=>startCall(true);
 $('hang').onclick=()=>end(true);
-PAIRS.unshift(['Riduci','Minimise'],['Finestra esterna','Pop-out window'],['Aggiungi persona','Add person'],['Aggiungi alla chiamata','Add to call'],['Nuovo gruppo','New group'],['Nome del gruppo','Group name'],['Crea','Create'],['Colore delle tue nuvolette','Your bubble colour'],['Sfondo della chat','Chat wallpaper'],['Immagine troppo grande','Image too large'],['La tua foto','Your photo'],['Senza sfondo','No wallpaper'],['Altra emoji','Other emoji']);
+PAIRS.unshift(['Eliminare la chat? Sì = Accetta, No = Rifiuta','Delete this chat? Yes = Accept, No = Decline'],['Elimina chat','Delete chat'],['Cambia nome','Change name'],['Salva','Save'],['Riduci','Minimise'],['Finestra esterna','Pop-out window'],['Aggiungi persona','Add person'],['Aggiungi alla chiamata','Add to call'],['Nuovo gruppo','New group'],['Nome del gruppo','Group name'],['Crea','Create'],['Colore delle tue nuvolette','Your bubble colour'],['Sfondo della chat','Chat wallpaper'],['Immagine troppo grande','Image too large'],['La tua foto','Your photo'],['Senza sfondo','No wallpaper'],['Altra emoji','Other emoji']);
 function translate(){
   const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   for(let n;(n=walk.nextNode());)if(!n.parentElement.closest('script,#msgs,#list,#hello,#who')){const v=T(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v}
@@ -579,7 +581,7 @@ function syncGroups(id){
 }
 function joinGroup(from,d){
   const gid=String(d.gid);if(!/^G[A-Z0-9]{8}$/.test(gid))return;
-  if(!data.friends[gid]){
+  if(!data.friends[gid]&&!(data.gone||{})[gid]){
     const list=(d.members||[]).filter(x=>x.id!==data.id&&/^[A-Z2-9]{8}$/.test(x.id)).slice(0,7);
     for(const x of list)if(!data.friends[x.id])data.friends[x.id]={name:String(x.name).slice(0,30),sub:x.sub,log:[]};
     data.friends[gid]={name:String(d.name).slice(0,30),group:list.map(x=>x.id),log:[]};
@@ -609,6 +611,21 @@ $('pip').hidden=ios||!document.pictureInPictureEnabled;
 $('pip').onclick=()=>{const v=$('remotes').querySelector('video');if(v)v.requestPictureInPicture().catch(()=>{})};
 $('min').onclick=e=>{e.stopPropagation();$('adds').classList.remove('on');$('call').classList.add('mini')};
 $('call').onclick=()=>$('call').classList.remove('mini');
+$('rename').onclick=()=>{$('newname').value=data.name;$('names').classList.add('on')};
+$('nclose').onclick=()=>$('names').classList.remove('on');
+$('nsave').onclick=()=>{
+  const n=$('newname').value.trim();if(!n)return;
+  data.name=n;save();$('hello').textContent=T('Ciao, ')+n;$('names').classList.remove('on');render();connectAll();
+};
+$('delchat').onclick=()=>{
+  const id=current,f=data.friends[id];if(!f)return;
+  $('walls').classList.remove('on');
+  ask('Eliminare la chat? Sì = Accetta, No = Rifiuta',()=>{
+    stopRecord(false);
+    (data.gone=data.gone||{})[id]=true;delete data.friends[id];delete conns[id];delete seen[id];
+    current=null;save();show('home');render();
+  },()=>{});
+};
 $('plus').onclick=()=>{
   $('addlist').replaceChildren(...pick(people().filter(([id])=>!calls[id]),id=>{$('adds').classList.remove('on');dial(!!(stream&&stream.getVideoTracks().length),id)}));
   $('adds').classList.add('on');
