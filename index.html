@@ -47,6 +47,31 @@ video{width:100%;max-height:60vh;border-radius:18px;background:#000}
 #composer{flex-wrap:nowrap}
 #composer button{padding:11px 14px}
 </style>
+<style>
+body{background:radial-gradient(circle at 1px 1px,rgba(15,124,140,.13) 1px,transparent 0) 0 0/22px 22px,var(--bg)}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;transition:transform .1s}
+button:active{transform:scale(.95)}
+button[hidden]{display:none}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+input{box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.top{background:linear-gradient(135deg,#0f7c8c,#12566b);color:#fff;border-radius:24px;padding:10px 12px;flex-wrap:nowrap}
+.top button{background:rgba(255,255,255,.18);width:42px;height:42px;border-radius:50%;padding:0!important;flex:none}
+.top h2{font-size:19px;display:flex;align-items:center;gap:8px;min-width:0}
+.av{width:48px;height:48px;border-radius:50%;object-fit:cover;background:#ffd66b;color:#14323d;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+#me{cursor:pointer}
+#who .av{width:38px;height:38px}
+#who span.nm{overflow:hidden;text-overflow:ellipsis}
+.codebox{background:var(--card);border-radius:20px;padding:4px 16px;margin:8px 0;text-align:center;box-shadow:0 1px 5px rgba(0,0,0,.1)}
+button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px;box-shadow:0 1px 5px rgba(0,0,0,.1);border-radius:20px}
+.friend .txt{flex:1;min-width:0;text-align:left}
+.friend small{display:block;font-weight:400;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{width:12px;height:12px;border-radius:50%;background:#ff7a45}
+.m{box-shadow:0 1px 2px rgba(0,0,0,.15);border-bottom-left-radius:5px}
+.m.me{border-bottom-left-radius:18px;border-bottom-right-radius:5px}
+#composer button{width:46px;height:46px;border-radius:50%;padding:0;flex:none}
+#start{justify-content:center}
+.m img.full{position:fixed;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;background:#000;border-radius:0;z-index:5}
+</style>
 </head>
 <body>
 <section class="view on" id="start">
@@ -55,17 +80,18 @@ video{width:100%;max-height:60vh;border-radius:18px;background:#000}
 </section>
 
 <section class="view" id="home">
-  <h2 id="hello"></h2>
+  <div class="row top"><span id="me" title="Cambia foto"></span><h2 id="hello"></h2><button id="photo" aria-label="Cambia foto profilo"></button></div>
+  <input type="file" id="pfile" accept="image/*" hidden>
   <button id="notif">Attiva notifiche</button>
   <button id="test">Prova notifica</button>
   <div id="status">Mi collego…</div>
-  <p>Il tuo codice, da dare solo a chi conosci:<br><span id="code"></span></p>
+  <p class="codebox">Il tuo codice, da dare solo a chi conosci:<br><span id="code"></span></p>
   <div class="row"><input id="friendCode" placeholder="Codice dell’amico" autocapitalize="characters"><button id="add">Aggiungi</button></div>
   <div id="list"></div>
 </section>
 
 <section class="view" id="chat">
-  <div class="row"><button id="back">Indietro</button><h2 id="who"></h2><button id="audio">Chiama</button><button id="video">Video</button></div>
+  <div class="row top"><button id="back" aria-label="Indietro"></button><h2 id="who"></h2><button id="audio" aria-label="Chiama"></button><button id="video" aria-label="Videochiamata"></button></div>
   <div id="msgs"></div>
   <div class="row" id="composer"><button id="attach" aria-label="Foto o video">📎</button><button class="no" id="cancel" hidden>✕</button><input id="text" placeholder="Scrivi un messaggio"><button id="mic" aria-label="Messaggio vocale">🎤</button><button id="send" hidden>Invia</button><input type="file" id="file" accept="image/*,video/*" hidden></div>
 </section>
@@ -118,7 +144,7 @@ function link(id){
     body:JSON.stringify({messages:[{topic:'filo-'+id,event:'m',payload:{from:data.id,d:{...d,away:document.hidden}}}]})})
     .then(r=>{if(!r.ok)$('status').textContent='Errore di invio '+r.status+': controlla la chiave';return r.ok}).catch(()=>false)};
 }
-const hello=(id,reply)=>link(id).send({t:'hello',name:data.name,sub:data.sub,reply,read:data.friends[id].log.filter(m=>!m.me&&m.seen).slice(-30).map(m=>[m.k,m.seen])});
+const hello=(id,reply)=>link(id).send({t:'hello',name:data.name,sub:data.sub,photo:data.photo,reply,read:data.friends[id].log.filter(m=>!m.me&&m.seen).slice(-30).map(m=>[m.k,m.seen])});
 function connectAll(){if(ready&&!document.hidden)for(const id in data.friends)hello(id)}
 function receive(id,d){
   let f=data.friends[id];
@@ -135,7 +161,7 @@ function receive(id,d){
   if(d.t==='ring?'){if(document.hidden)note(f.name+' ti sta chiamando');else if(!call)c.send({t:'ready'});return}
   if(d.t==='ready'){if(dialing&&dialing.id===id)connect();return}
   if(d.t==='hello'){
-    f.name=name;if(d.sub)f.sub=d.sub;
+    f.name=name;if(d.sub)f.sub=d.sub;f.photo=safeUrl(d.photo);
     if(!d.away){
       if(fresh&&!d.reply)hello(id,true);
       f.log.filter(m=>m.wait).forEach(m=>c.send({t:'msg',k:m.k,text:m.text,at:m.at,file:m.file}));
@@ -154,16 +180,23 @@ function receive(id,d){
 const clock=t=>t?new Date(t).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}):'';
 const el=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e};
 const dot=id=>el('span','dot'+(online(id)?' on':''),'');
+const safeUrl=u=>String(u).startsWith(SUPABASE_URL+'/storage/')?u:undefined;
+function avatar(name,url){
+  if(!url)return el('span','av',(name||'?').charAt(0).toUpperCase());
+  const i=el('img','av','');i.src=url;i.alt='';return i;
+}
 function render(){
+  $('me').replaceChildren(avatar(data.name,data.photo));
   const box=$('msgs'),near=box.scrollHeight-box.scrollTop-box.clientHeight<100,before=box.childElementCount;
   $('list').replaceChildren(...Object.entries(data.friends).map(([id,f])=>{
-    const b=el('button','friend',f.name);
-    b.append(dot(id),f.unread?' – nuovo messaggio':'');
+    const b=el('button','friend',''),t=el('span','txt',f.name);
+    t.append(dot(id),el('small','',f.log.length?f.log[f.log.length-1].text:'Inizia a chattare'));
+    b.append(avatar(f.name,f.photo),t,el('span',f.unread?'badge':'',''));
     b.onclick=()=>{current=id;f.unread=false;save();show('chat');render()};
     return b;
   }));
   const f=data.friends[current];if(!f)return;
-  $('who').replaceChildren(f.name,dot(current));
+  $('who').replaceChildren(avatar(f.name,f.photo),el('span','nm',f.name),dot(current));
   if(!document.hidden){
     const fresh=f.log.filter(m=>!m.me&&!m.seen);
     if(fresh.length){fresh.forEach(m=>m.seen=Date.now());f.unread=false;save();if(ready)hello(current,true)}
@@ -185,7 +218,7 @@ function player(m){
   if(players[m.k])return players[m.k];
   const {url,kind}=m.file, e=document.createElement(kind==='image'?'img':kind);
   e.src=url;
-  if(kind==='image'){e.alt='Foto';e.onclick=()=>window.open(url)}else{e.controls=true;e.preload='metadata';e.setAttribute('playsinline','')}
+  if(kind==='image'){e.alt='Foto';e.onclick=()=>e.classList.toggle('full')}else{e.controls=true;e.preload='metadata';e.setAttribute('playsinline','')}
   e.onload=e.onloadedmetadata=()=>{$('msgs').scrollTop=1e9};
   return players[m.k]=e;
 }
@@ -244,16 +277,44 @@ async function record(){
       upload(id,new Blob(parts,{type:mime}),'audio',mime.includes('webm')?'webm':'m4a');
     };
     r.start();rec=r;
-    $('mic').textContent='Invia 🎤';$('mic').className='no';$('cancel').hidden=false;$('attach').hidden=true;
+    $('mic').innerHTML=svg.send;$('mic').className='no';$('cancel').hidden=false;$('attach').hidden=true;
     $('text').placeholder='Sto registrando…';$('text').disabled=true;
   }catch(e){info2('Consenti il microfono per registrare un vocale')}
 }
 function stopRecord(keep){
   if(!rec)return;
   rec.keep=keep;rec.stop();rec=null;
-  $('mic').textContent='🎤';$('mic').className='';$('cancel').hidden=true;$('attach').hidden=false;
+  $('mic').innerHTML=svg.mic;$('mic').className='';$('cancel').hidden=true;$('attach').hidden=false;
   $('text').placeholder='Scrivi un messaggio';$('text').disabled=false;typing();
 }
+const I=d=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+d+'</svg>';
+const svg={
+  back:I('<path d="M15 5l-7 7 7 7"/>'),
+  audio:I('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>'),
+  video:I('<rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 10l6-3v10l-6-3"/>'),
+  attach:I('<path d="M20 11l-8 8a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8"/>'),
+  mic:I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  send:I('<path d="M4 4l17 8-17 8 3-8zM7 12h14"/>'),
+  cancel:I('<path d="M6 6l12 12M18 6L6 18"/>'),
+  photo:I('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
+  bell:I('<path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>')
+};
+for(const id of ['back','audio','video','attach','mic','send','cancel','photo'])$(id).innerHTML=svg[id];
+$('notif').innerHTML=svg.bell+'Attiva notifiche';
+$('photo').onclick=$('me').onclick=()=>$('pfile').click();
+$('pfile').onchange=async()=>{
+  const file=$('pfile').files[0];$('pfile').value='';
+  if(!file)return;
+  try{
+    const img=await createImageBitmap(file),side=Math.min(img.width,img.height),c=document.createElement('canvas');
+    c.width=c.height=240;c.getContext('2d').drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,240,240);
+    const blob=await new Promise(done=>c.toBlob(done,'image/jpeg',.85));
+    const path=data.id+'/avatar-'+crypto.randomUUID()+'.jpg';
+    const {error}=await sb.storage.from('media').upload(path,blob,{contentType:'image/jpeg'});
+    if(error)return info2('Foto non caricata: '+error.message);
+    data.photo=sb.storage.from('media').getPublicUrl(path).data.publicUrl;save();render();connectAll();
+  }catch(e){info2('Non riesco a leggere questa foto')}
+};
 $('attach').onclick=()=>$('file').click();
 $('file').onchange=chosen;
 $('mic').onclick=record;
@@ -349,7 +410,7 @@ $('notif').onclick=async()=>{
     const key=Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
     data.sub=(await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})).toJSON();save();
     connectAll();
-    $('notif').textContent='Notifiche attive';
+    $('notif').innerHTML=svg.bell+'Notifiche attive';
   }catch(e){ask('Notifiche non attivate. Su iPhone apri Filo dall’icona in Home.',()=>{},()=>{})}
 };
 async function inbox(){
