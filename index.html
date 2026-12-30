@@ -91,6 +91,17 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 #call.mini h2{font-size:12px;margin:2px;text-align:center}
 #call.mini button,#call.mini #local{display:none}
 #call.mini #remotes video{flex:1 1 100%;width:100%;max-height:150px;pointer-events:none}
+#ibody{overflow:auto;text-align:center;padding-bottom:20px}
+#iface .av{width:160px;height:160px;font-size:64px;margin-top:20px;cursor:pointer}
+#isub{opacity:.65;margin-bottom:8px}
+.irow{display:flex;width:100%;justify-content:flex-start;background:var(--card);color:var(--ink);margin-top:8px;padding:14px 16px}
+.irow.no{background:var(--card);color:var(--no)}
+.irow span{flex:1;text-align:left}
+#igrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:4px}
+#igrid img,#igrid video{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}
+#igrid audio{grid-column:1/-1;width:100%}
+#ires .m{margin:6px 0;text-align:left;max-width:100%}
+#who{cursor:pointer}
 </style>
 </head>
 <body>
@@ -113,6 +124,18 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
   <div id="list"></div>
 </section>
 
+<section class="view" id="info">
+  <div class="row top"><button id="iback" aria-label="Indietro"></button><h2>Info contatto</h2></div>
+  <div id="ibody">
+    <div id="iface"></div><h1 id="iname"></h1><div id="isub"></div>
+    <div class="row" style="justify-content:center"><button id="imsg">💬 Messaggia</button><button id="ifind">🔍 Cerca</button></div>
+    <input id="iq" placeholder="Cerca nella chat" hidden><div id="ires"></div>
+    <button class="irow" id="imedia">🖼 <span>Media</span><b id="icount"></b></button><div id="igrid"></div>
+    <button class="irow" id="itheme">🎨 <span>Tema della chat</span></button>
+    <button class="irow no" id="idel">🗑 <span>Elimina chat</span></button>
+  </div>
+</section>
+
 <section class="view" id="chat">
   <div class="row top"><button id="back" aria-label="Indietro"></button><h2 id="who"></h2><button id="wall" aria-label="Sfondo della chat">🖼</button><button id="audio" aria-label="Chiama"></button><button id="video" aria-label="Videochiamata"></button></div>
   <div id="msgs"></div>
@@ -131,6 +154,8 @@ button.friend{display:flex;justify-content:flex-start;gap:12px;padding:10px 14px
 <div class="sheet" id="groups"><b>Nuovo gruppo</b><input id="gname" maxlength="30" placeholder="Nome del gruppo" style="flex:1 1 100%"><div id="members" class="row"></div><button id="gmake">Crea</button><button class="no" id="gclose">Annulla</button></div>
 
 <div class="sheet" id="names"><b>Cambia nome</b><input id="newname" maxlength="30" placeholder="Il tuo nome" style="flex:1 1 100%"><button id="nsave">Salva</button><button class="no" id="nclose">Annulla</button></div>
+
+<div class="box" id="zoom" style="background:#000;z-index:9"><img id="zoomimg" alt="" style="max-width:100%;max-height:100%;object-fit:contain"></div>
 
 <div class="box" id="ask"><h2 id="askText"></h2><div class="row"><button id="yes">Accetta</button><button class="no" id="nope">Rifiuta</button></div></div>
 
@@ -271,7 +296,7 @@ function render(){
   }));
   const f=data.friends[current];if(!f)return;
   $('who').replaceChildren(avatar(f.name,f.photo),el('span','nm',f.name),dot(current));
-  if(!document.hidden){
+  if(!document.hidden&&$('chat').classList.contains('on')){
     const fresh=f.log.filter(m=>!m.me&&!m.seen);
     if(fresh.length){fresh.forEach(m=>m.seen=Date.now());f.unread=false;save();if(ready)hello(current,true)}
   }
@@ -426,7 +451,7 @@ $('pfile').onchange=async()=>{
   if(!file)return;
   try{
     const img=await createImageBitmap(file),side=Math.min(img.width,img.height),c=document.createElement('canvas');
-    c.width=c.height=240;c.getContext('2d').drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,240,240);
+    c.width=c.height=Math.min(720,side);c.getContext('2d').drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,c.width,c.height);
     const blob=await new Promise(done=>c.toBlob(done,'image/jpeg',.85));
     const path=data.id+'/avatar-'+crypto.randomUUID()+'.jpg';
     const {error}=await sb.storage.from('media').upload(path,blob,{contentType:'image/jpeg'});
@@ -534,7 +559,7 @@ function startCall(video){
 $('audio').onclick=()=>startCall(false);
 $('video').onclick=()=>startCall(true);
 $('hang').onclick=()=>end(true);
-PAIRS.unshift(['Eliminare la chat? Sì = Accetta, No = Rifiuta','Delete this chat? Yes = Accept, No = Decline'],['Elimina chat','Delete chat'],['Cambia nome','Change name'],['Salva','Save'],['Riduci','Minimise'],['Finestra esterna','Pop-out window'],['Aggiungi persona','Add person'],['Aggiungi alla chiamata','Add to call'],['Nuovo gruppo','New group'],['Nome del gruppo','Group name'],['Crea','Create'],['Colore delle tue nuvolette','Your bubble colour'],['Sfondo della chat','Chat wallpaper'],['Immagine troppo grande','Image too large'],['La tua foto','Your photo'],['Senza sfondo','No wallpaper'],['Altra emoji','Other emoji']);
+PAIRS.unshift(['Info contatto','Contact info'],['Messaggia','Message'],['Cerca nella chat','Search this chat'],['Cerca','Search'],['Tema della chat','Chat theme'],['Codice: ','Code: '],['Eliminare la chat? Sì = Accetta, No = Rifiuta','Delete this chat? Yes = Accept, No = Decline'],['Elimina chat','Delete chat'],['Cambia nome','Change name'],['Salva','Save'],['Riduci','Minimise'],['Finestra esterna','Pop-out window'],['Aggiungi persona','Add person'],['Aggiungi alla chiamata','Add to call'],['Nuovo gruppo','New group'],['Nome del gruppo','Group name'],['Crea','Create'],['Colore delle tue nuvolette','Your bubble colour'],['Sfondo della chat','Chat wallpaper'],['Immagine troppo grande','Image too large'],['La tua foto','Your photo'],['Senza sfondo','No wallpaper'],['Altra emoji','Other emoji']);
 function translate(){
   const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   for(let n;(n=walk.nextNode());)if(!n.parentElement.closest('script,#msgs,#list,#hello,#who')){const v=T(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v}
@@ -626,6 +651,38 @@ $('delchat').onclick=()=>{
     current=null;save();show('home');render();
   },()=>{});
 };
+function zoom(url){$('zoomimg').src=url;$('zoom').classList.add('on')}
+$('zoom').onclick=()=>$('zoom').classList.remove('on');
+function showInfo(){
+  const f=data.friends[current];if(!f)return;
+  stopRecord(false);
+  const face=avatar(f.name,f.photo);if(f.photo)face.onclick=()=>zoom(f.photo);
+  $('iface').replaceChildren(face);$('iname').textContent=f.name;
+  $('isub').textContent=f.group?[data.name,...f.group.map(nameOf)].join(', '):T('Codice: ')+current;
+  $('icount').textContent=f.log.filter(m=>m.file).length;
+  $('igrid').replaceChildren();$('ires').replaceChildren();$('iq').value='';$('iq').hidden=true;
+  show('info');
+}
+const toChat=()=>{show('chat');render()};
+$('who').onclick=showInfo;
+$('iback').onclick=$('imsg').onclick=toChat;
+$('ifind').onclick=()=>{$('iq').hidden=false;$('iq').focus()};
+$('iq').oninput=()=>{
+  const q=$('iq').value.trim().toLowerCase(),f=data.friends[current];
+  $('ires').replaceChildren(...(q&&f?f.log.filter(m=>m.text.toLowerCase().includes(q)).slice(-30):[]).map(m=>el('div','m',new Date(m.at||Date.now()).toLocaleDateString(LANG)+' · '+m.text)));
+};
+$('imedia').onclick=()=>{
+  const f=data.friends[current];if(!f)return;
+  if($('igrid').childElementCount)return $('igrid').replaceChildren();
+  $('igrid').replaceChildren(...f.log.filter(m=>m.file).reverse().map(m=>{
+    const e=document.createElement(m.file.kind==='image'?'img':m.file.kind);e.src=m.file.url;
+    if(m.file.kind==='image')e.onclick=()=>zoom(m.file.url);else{e.controls=true;e.preload='metadata';e.setAttribute('playsinline','')}
+    return e;
+  }));
+};
+$('itheme').onclick=()=>$('walls').classList.add('on');
+$('idel').onclick=()=>$('delchat').onclick();
+$('iback').innerHTML=svg.back;
 $('plus').onclick=()=>{
   $('addlist').replaceChildren(...pick(people().filter(([id])=>!calls[id]),id=>{$('adds').classList.remove('on');dial(!!(stream&&stream.getVideoTracks().length),id)}));
   $('adds').classList.add('on');
